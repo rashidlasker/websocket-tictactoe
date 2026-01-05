@@ -1,7 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { io, Socket } from "socket.io-client";
+import React, { useEffect, useMemo, useState, useCallback } from "react";
 import {
   Marker,
   Game,
@@ -10,38 +9,52 @@ import {
   Pos,
   PosList,
 } from "../../../shared/game";
-import {
-  ServerToClientEvents,
-  ClientToServerEvents,
-} from "../../../shared/socket";
 import { useToast } from "@/components/ui/use-toast";
 import { Button } from "./ui/button";
 import { twMerge } from "tailwind-merge";
-
-const socket: Socket<ServerToClientEvents, ClientToServerEvents> = io(
-  "http://localhost:5000"
-);
+import { useSocket } from "@/hooks/useSocket";
 
 const TicTacToeGame: React.FC = () => {
-  const myPlayerId = socket.id;
+  const { socketId, emit, on, off, isConnected } = useSocket();
   const { toast } = useToast();
   const [game, setGame] = useState<Game | null>(null);
 
-  useEffect(() => {
-    socket.emit("joinLobby");
-    socket.on("updateGame", (game: Game) => setGame(game));
-    return () => {
-      socket.off("updateGame");
-    };
+  const handleUpdateGame = useCallback((game: Game) => {
+    setGame(game);
   }, []);
+
+  const handleError = useCallback(
+    (message: string) => {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: message,
+        duration: 2000,
+      });
+    },
+    [toast]
+  );
+
+  useEffect(() => {
+    if (!isConnected) return;
+
+    emit("joinLobby");
+    on("updateGame", handleUpdateGame);
+    on("error", handleError);
+
+    return () => {
+      off("updateGame", handleUpdateGame);
+      off("error", handleError);
+    };
+  }, [isConnected, emit, on, off, handleUpdateGame, handleError]);
 
   const isMyTurn = useMemo(() => {
     return (
       game &&
-      ((game.nextPlayer === Marker.X && myPlayerId === game.playerX) ||
-        (game.nextPlayer === Marker.O && myPlayerId === game.playerO))
+      ((game.nextPlayer === Marker.X && socketId === game.playerX) ||
+        (game.nextPlayer === Marker.O && socketId === game.playerO))
     );
-  }, [game, myPlayerId]);
+  }, [game, socketId]);
 
   const isSpaceSelectable = (row: Pos, col: Pos) => {
     return (
@@ -63,34 +76,35 @@ const TicTacToeGame: React.FC = () => {
         return;
       }
       if (!isSpaceSelectable(row, col)) return;
-      socket.emit("makeMove", { row, col, gameId: game.id });
+      emit("makeMove", { row, col, gameId: game.id });
     }
   };
 
   const startNewGame = () => {
     if (game && game.gameState !== GameState.InProgress) {
       setGame(null);
-      socket.emit("joinLobby");
+      emit("joinLobby");
     }
   };
 
   const message = useMemo(() => {
+    if (!isConnected) return "Connecting...";
     if (!game) return "Waiting for another player...";
     if (game.gameState === GameState.InProgress) {
-      return (game.nextPlayer === Marker.X && game.playerX === socket.id) ||
-        (game.nextPlayer === Marker.O && game.playerO === socket.id)
+      return (game.nextPlayer === Marker.X && game.playerX === socketId) ||
+        (game.nextPlayer === Marker.O && game.playerO === socketId)
         ? "Your turn"
         : "Opponent's turn";
     } else if (game.gameState === GameState.Quit) {
       return "Opponent left the game";
     } else if (game.gameState === GameState.PlayerXWon) {
-      return socket.id === game.playerX ? "You won!" : "Player X won";
+      return socketId === game.playerX ? "You won!" : "Player X won";
     } else if (game.gameState === GameState.PlayerOWon) {
-      return socket.id === game.playerO ? "You won!" : "Player O won";
+      return socketId === game.playerO ? "You won!" : "Player O won";
     } else if (game.gameState === GameState.Draw) {
       return "Draw";
     }
-  }, [game]);
+  }, [game, socketId, isConnected]);
 
   const transformBoard = (board: Board): Marker[][] => {
     const transformedBoard: Marker[][] = [];

@@ -12,6 +12,7 @@
   "license": "ISC",
   "dependencies": {
     "@prisma/client": "^5.13.0",
+    "dotenv": "^17.2.3",
     "express": "^4.19.2",
     "http": "^0.0.1-security",
     "immer": "^10.1.1",
